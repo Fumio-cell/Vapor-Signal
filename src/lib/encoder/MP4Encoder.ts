@@ -4,9 +4,11 @@ export class MP4Encoder {
     private muxer: import("mp4-muxer").Muxer<import("mp4-muxer").FileSystemWritableFileStreamTarget> | null = null;
     private videoEncoder: VideoEncoder | null = null;
     private encodingError: Error | null = null;
+    private fps = 30;
 
     public async init(width: number, height: number, fps: number): Promise<void> {
         this.encodingError = null;
+        this.fps = fps;
 
         // Using ArrayBufferTarget for in-memory muxing
         let TargetTarget = new Mp4Muxer.ArrayBufferTarget();
@@ -48,7 +50,11 @@ export class MP4Encoder {
     public async encodeFrame(canvas: OffscreenCanvas | HTMLCanvasElement, timestampMicros: number) {
         if (this.encodingError) throw this.encodingError;
         if (!this.videoEncoder) return;
-        const frame = new VideoFrame(canvas, { timestamp: timestampMicros });
+        // The encoded chunk copies its duration from the input frame. Without one, chunk.duration is null on
+        // Chrome 157+ (older versions gave 0) and mp4-muxer throws. Each frame lasts until the next one starts.
+        const timestamp = Math.round(timestampMicros);
+        const duration = Math.round(timestampMicros + 1_000_000 / this.fps) - timestamp;
+        const frame = new VideoFrame(canvas, { timestamp, duration });
         const keyFrame = (timestampMicros % 1000000) === 0; // Keyframe roughly every second
         this.videoEncoder.encode(frame, { keyFrame });
         frame.close();
